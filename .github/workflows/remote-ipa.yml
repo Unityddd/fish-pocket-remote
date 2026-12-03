@@ -32,7 +32,7 @@ jobs:
 
       - name: 组装引擎与工程
         shell: bash
-        run: app/ci_scripts/ci_post_clone.sh
+        run: bash app/ci_scripts/ci_post_clone.sh
 
       - name: 归档（不签名）
         shell: bash
