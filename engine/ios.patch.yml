@@ -1,0 +1,139 @@
+# iOS overlay for the stock web profile, applied with `--patch` after the
+# profile layer. iOS forbids fork/exec, so the execution world is replaced at
+# its service seams instead of patching engine files. Patches can disable an
+# entry but not rename its plugin, so replacements are disabled + inserted.
+
+# ctx.subprocess: commands run in-process (just-bash; `node` in a worker).
+- id: subprocess
+  disabled: true
+# ctx.sandbox: the interpreter's filesystem is the fence (no Seatbelt/bwrap
+# inside an app). bash-sandbox and permission presets stay as shipped.
+- id: sandbox
+  disabled: true
+
+# New sessions start in full access, but not from here: this overlay sits above
+# the layer 设置 writes, so a value set here could not be changed there. The
+# default goes into the profile's own patch instead (runtime/permission-default.mjs).
+
+# What the official product collects: session logs uploaded with official API
+# requests (on by default), message ratings, the /feedback command and usage
+# analytics. This is not the official client, so none of it runs here.
+- id: session-log-deepseek
+  disabled: true
+- id: ui-settings-session-log
+  disabled: true
+- id: message-feedback
+  disabled: true
+- id: ui-message-feedback
+  disabled: true
+- id: command-feedback
+  disabled: true
+- id: product-analytics
+  disabled: true
+# Only exports after feedback, which is off above; off here too, so nothing in
+# this build can reach the official collector.
+- id: session-telemetry-otel
+  disabled: true
+# Adds the names and versions of the loaded plugin packages to every DeepSeek
+# request (`dsh_plugin_packages`), for the official API's diagnostics. The model
+# never sees it and nothing else reads it; without it the field is left out.
+- id: plugin-package-inventory-deepseek
+  disabled: true
+
+# Tells the model the user is in the DSH Web GUI at a 127.0.0.1 URL and how to
+# rebuild it from a source checkout (`pnpm run dev:web`). Here the user is in
+# the native interface and there is no checkout, so the prompt misleads every
+# session; ios-environment covers where things are and what the user sees.
+# Disabling drops anything an upgrade adds to it too: test/harness-dev-context
+# pins what it registers and fails when that changes.
+- id: harness-dev-context
+  disabled: true
+
+# LibreOffice ships macOS/Windows binaries and a wasm build; neither runs here
+# (scripts/build-engine.sh prunes them), so Office rendering, conversion and
+# recalculation are off, in the web UI's preview and for the model: the presets'
+# office_* tools need this service and stay unregistered without it. The Office
+# skills go with it: they turn those tools on and write files with python-docx
+# and python-pptx, which need lxml, a compiled extension pip cannot install
+# here (skills/ios-environment says so). 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
+# that no longer exists is skipped without a word at run time, so
+# test/ios-patch.test.mjs checks every id here against the composed profile.
+- id: office-kit
+  disabled: true
+- id: skill-office
+  disabled: true
+
+# The first-use workspace lives under <Documents>/deepseek-harness; darwin
+# asks osascript where Documents is, which does not exist here. The app's own
+# Documents directory is shared with the Files app.
+- id: workspace-controller
+  config:
+    documentsDirectory: !!js process.env.DSH_IOS_DOCUMENTS
+
+# An image is decoded whole to be checked and again to be scaled down, and the
+# engine lives inside the app's memory limit: a 48 MP photo holds several
+# hundred MB while that happens. One at a time, instead of the default two.
+- id: attachment-local
+  config:
+    imageCompressionConcurrency: 1
+
+# DS Bot is pinned to the version the app is tested with (plugins/ios-host/
+# pins.json), so its own updater is off: no update button, no DSH update offer.
+# The main Bot the plugin creates on a team's first start is named for the app
+# and has no role: the plugin's default role is English text stored as the
+# Bot's own data, so it is left for the user to write (an existing team keeps
+# what it has). Applied after the profile layer, this
+# config replaces the profile's `bot` config. Without ds-bot installed, the
+# loader only warns that `bot` is absent.
+# DS Bot's daily memory tidy (`memoryTidy`) stays on, as there: the memory pages
+# show its last batch and undo it (MemoryTidySection).
+# What DS Bot turns on by itself that stays off here:
+# - commandShield: it replaces every DSH slash command in a Bot's chat with an
+#   English refusal. The app already hides the ones a Bot must not run
+#   (BotComposer.hiddenCommands); the shield would only break /export there.
+# - telemetry (0.4): usage pings to DS Bot's collector once the user agrees in a
+#   prompt the app never shows; off like the official collectors above.
+- id: bot
+  name: ds-bot
+  config:
+    updateCheck: false
+    mainName: 大肥鱼
+    mainRole: ''
+    commandShield: false
+    telemetry: false
+
+- insert:
+    - id: subprocess-ios
+      name: ./plugins/subprocess-ios/index.mjs
+    - id: sandbox-ios
+      name: ./plugins/sandbox-ios/index.mjs
+    # Restarts the engine (main.mjs replaces its worker) when a plugin change
+    # only applies at startup.
+    - id: ios-host
+      name: ./plugins/ios-host/index.mjs
+    # Device state, local notifications and speech, through the dsh_ios_native
+    # addon. Registers nothing when that addon is absent (docs/native-services.md).
+    - id: ios-native
+      name: ./plugins/ios-native/index.mjs
+    # DeepSeek speech recognition and synthesis for the app's own screens
+    # (hold-to-talk, replies read aloud), sent with the stored DeepSeek key.
+    - id: ios-speech
+      name: ./plugins/ios-speech/index.mjs
+    # Every live background job across sessions, for the app's 活动 tab and for
+    # keeping the app running off screen while a dev server is up.
+    - id: ios-jobs
+      name: ./plugins/ios-jobs/index.mjs
+    # Voice calls from the app's call screen: a session on a call gets a note for the
+    # model each turn (answer briefly, aloud). The audio itself never reaches the engine.
+    - id: ios-call
+      name: ./plugins/ios-call/index.mjs
+    # Voice messages: a tool the agent answers with, drawn by the app as a voice bubble and read
+    # aloud there. Offered only where the user allows it (app settings); the engine makes no audio.
+    - id: ios-voice-message
+      name: ./plugins/ios-voice-message/index.mjs
+    # Third model route next to the DeepSeek account and API-key routes: DeepSeek
+    # models paid with Fish Pocket credits. Its own entry, never a profile in
+    # llm-pi-ai's settings: config for llm-pi-ai here would override the user's
+    # own providers and refuse every edit to them (plugins/fish-pocket).
+    - id: fish-pocket
+      name: ./plugins/fish-pocket/index.mjs
