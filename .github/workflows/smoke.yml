@@ -3,13 +3,15 @@ on: workflow_dispatch
 jobs:
   probe:
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-13, macos-14, macos-15, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     steps:
       - run: |
-          echo "runner=${{ matrix.os }}"
-          sw_vers
+          echo "=== /Applications ==="
+          ls -d /Applications/Xcode*.app 2>/dev/null || echo "none"
+          echo "=== xcode-select ==="
+          xcode-select -p
           xcodebuild -version
+          echo "=== SDK ==="
+          xcodebuild -showsdks 2>/dev/null | grep -i ios || true
+          echo "=== xcodes 工具 ==="
+          command -v xcodes || true
