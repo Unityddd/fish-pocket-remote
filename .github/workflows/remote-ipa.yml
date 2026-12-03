@@ -3,12 +3,8 @@ name: Build Remote IPA
 # 远程模式（连一台已经在跑的 DSH，不启动本机引擎）的未签名 ipa。
 # 手动触发，或推到 main 时自动出包。产物在 Actions 那一次的 Artifacts 里。
 on:
+  # 只手动触发：macOS runner 排队紧张，每次 push 都排队会互相挤掉
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
 
 jobs:
   build:
