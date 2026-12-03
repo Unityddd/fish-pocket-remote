@@ -1,7 +1,7 @@
 name: Build Remote IPA
 
 # 远程模式（连一台已经在跑的 DSH，不启动本机引擎）的未签名 ipa。
-# 手动触发，或推到 main 时自动出包。产物在 Actions 的 Artifacts 里。
+# 手动触发，或推到 main 时自动出包。产物在 Actions 那一次的 Artifacts 里。
 on:
   workflow_dispatch:
   push:
@@ -13,34 +13,29 @@ on:
 jobs:
   build:
     # 引擎要编译 libgit2、拉 nodejs-mobile / Python / FFmpeg，冷构建在 30 分钟上下。
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 180
 
     steps:
       - uses: actions/checkout@v4
 
       - name: 选最新的 Xcode
+        shell: bash
         run: |
           set -euo pipefail
           echo "已安装的 Xcode："
           ls -d /Applications/Xcode*.app || true
-          latest=$(/usr/bin/python3 - <<'PY'
-import glob, re
-def key(path):
-    m = re.search(r'Xcode_?([\d.]+)', path)
-    return tuple(int(x) for x in m.group(1).split('.')) if m else (0,)
-apps = glob.glob('/Applications/Xcode*.app')
-print(sorted(apps, key=key)[-1] if apps else '/Applications/Xcode.app')
-PY
-)
+          latest=$(/usr/bin/python3 -c "import glob,re;print(sorted(glob.glob('/Applications/Xcode*.app'),key=lambda p:[int(x) for x in re.search(r'Xcode_?([0-9.]+)',p).group(1).split('.')])[-1])")
           echo "使用 $latest"
           sudo xcode-select -s "$latest"
           xcodebuild -version
 
       - name: 组装引擎与工程
+        shell: bash
         run: app/ci_scripts/ci_post_clone.sh
 
       - name: 归档（不签名）
+        shell: bash
         run: |
           set -euo pipefail
           xcodebuild \
@@ -57,6 +52,7 @@ PY
             | tee build.log | tail -40
 
       - name: 打成 ipa
+        shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/Payload
@@ -64,7 +60,8 @@ PY
           cd build
           zip -qry FishPocketRemote.ipa Payload
           ls -lh FishPocketRemote.ipa
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' DshIOS.xcarchive/Products/Applications/DshIOS.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' \
+            DshIOS.xcarchive/Products/Applications/DshIOS.app/Info.plist || true
 
       - name: 上传 ipa
         uses: actions/upload-artifact@v4
