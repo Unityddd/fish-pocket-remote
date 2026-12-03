@@ -1,7 +1,7 @@
 name: Build Remote IPA
 
 # 远程模式（连一台已经在跑的 DSH，不启动本机引擎）的未签名 ipa。
-# 手动触发，或推到 main 时自动出包。产物在 Actions 那一次的 Artifacts 里。
+# 手动触发。产物在 Actions 那一次的 Artifacts 里。
 on:
   # 只手动触发：macOS runner 排队紧张，每次 push 都排队会互相挤掉
   workflow_dispatch:
@@ -9,22 +9,21 @@ on:
 jobs:
   build:
     # 引擎要编译 libgit2、拉 nodejs-mobile / Python / FFmpeg，冷构建在 30 分钟上下。
-    runs-on: macos-latest
+    # 上游 CI 用的也是这个镜像：Xcode 27，和本地/Xcode Cloud 同一代。
+    runs-on: xcode-27
     timeout-minutes: 180
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: 选最新的 Xcode
+      - name: 确认 Xcode
         shell: bash
         run: |
-          set -euo pipefail
-          echo "已安装的 Xcode："
-          ls -d /Applications/Xcode*.app || true
-          latest=$(/usr/bin/python3 -c "import glob,re;print(sorted(glob.glob('/Applications/Xcode*.app'),key=lambda p:[int(x) for x in re.search(r'Xcode_?([0-9.]+)',p).group(1).split('.')])[-1])")
-          echo "使用 $latest"
-          sudo xcode-select -s "$latest"
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s /Applications/Xcode_27.2.app 2>/dev/null \
+            || sudo xcode-select -s "$(ls -d /Applications/Xcode_27*.app | sort | tail -1)"
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: 组装引擎与工程
         shell: bash
