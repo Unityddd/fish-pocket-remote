@@ -34,24 +34,24 @@ settings:
     # The app's bundle ID; its extensions and the watch app add a suffix to it. These settings are the
     # mainland China app's (its ICP filing names this ID); the international app's targets replace
     # them with the GlobalEdition group below.
-    DSH_BUNDLE_ID: com.wsw.dsh-ios
+    DSH_BUNDLE_ID: top.mmdl.fishpocket.remote
     # The app's App Store id (AppStoreApp.swift): its page, where people rate it, the share poster's QR code.
-    DSH_APP_STORE_ID: "6830703602"
+    DSH_APP_STORE_ID: ""
     # The name under the icon (also the share sheet's, the widgets' and the watch app's), and the main
     # icon set (the watch app has one of the same name). The international app's are its own, so the
     # two can be told apart on one home screen; docs/design/brand/make-icons.py draws AppIconGlobal.
-    DSH_DISPLAY_NAME: Fish Pocket
+    DSH_DISPLAY_NAME: DSH Remote
     DSH_APP_ICON: AppIcon
     # The container the app and the widget extension share (widget snapshot). Rename it with the bundle ID.
-    DSH_APP_GROUP: group.com.wsw.dsh-ios
+    DSH_APP_GROUP: group.top.mmdl.fishpocket.remote
     # The app's link scheme (Shared/DshLink.swift): every link the app makes uses it, the widgets and
     # the share extension open the app with it. A side-by-side test build takes its own, or its links
     # can land in the installed app.
-    DSH_URL_SCHEME: fishpocket
+    DSH_URL_SCHEME: fishpocketremote
     # The scheme before `fishpocket`, still registered so old links open the app: home-screen icons
     # (`scheme=dsh`), Shortcuts, NFC automations, links in old chats. The app never makes one.
     # A side-by-side test build sets it empty, or it takes `dsh://` links from the installed app.
-    DSH_LEGACY_URL_SCHEME: dsh
+    DSH_LEGACY_URL_SCHEME: ""
     # Keeps the build machine's home directory out of __FILE__ in the C sources (native/git,
     # WebRTC's RTC_CHECK) of the builds that leave this Mac.
     DSH_MACRO_PREFIX_MAP: -fmacro-prefix-map=$(SRCROOT:dir:standardizepath)=.

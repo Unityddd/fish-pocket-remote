@@ -11,3 +11,7 @@ DerivedData/
 xcuserdata/
 # Local build settings (scripts/local-env.sh)
 .env.local
+
+# 构建产物
+/dist/
+*.ipa
