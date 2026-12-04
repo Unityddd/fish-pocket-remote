@@ -45,12 +45,17 @@ struct EngineInstallView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
 
-                ProgressView(value: min(max(progress, 0), 1))
-                    .progressViewStyle(.linear)
-                    .padding(.horizontal, 48)
-                Text("\(Int(min(max(progress, 0), 1) * 100))%")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(Palette.secondary)
+                if progress < 0.9 {
+                    ProgressView().controlSize(.large)
+                    Text("正在下载…")
+                        .font(.caption).foregroundStyle(Palette.secondary)
+                } else {
+                    ProgressView(value: min(max((progress - 0.9) / 0.1, 0), 1))
+                        .progressViewStyle(.linear)
+                        .padding(.horizontal, 48)
+                    Text("正在解压…")
+                        .font(.caption).foregroundStyle(Palette.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

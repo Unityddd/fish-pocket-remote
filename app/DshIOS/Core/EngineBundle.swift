@@ -10,6 +10,8 @@ import Foundation
 /// 下载的是一份 zip（deflate），解压只支持 stored / deflate 两种，够用。
 enum EngineBundle {
     /// 下载地址：优先用已配置的服务器，没有就用默认那台。
+    /// 读的是 MainActor 隔离的配置，所以这个属性自己也在主线程上取。
+    @MainActor
     static var remoteURL: URL {
         let base = RemoteDSH.shared.server ?? URL(string: "https://dsh.mmdl.top:3080")!
         return base.appendingPathComponent("_engine/engine.zip")
@@ -42,43 +44,26 @@ enum EngineBundle {
     }
 
     /// 下载并解压。`progress` 是 0…1，主线程回调。
-    static func install(progress: @escaping @MainActor (Double) -> Void) async throws {
-        let zip = try await download(progress: progress)
+    /// 地址由调用方在主线程取好传进来，解压本身不占用主线程。
+    static func install(url: URL, progress: @escaping @MainActor (Double) -> Void) async throws {
+        let zip = try await download(url, progress: progress)
         defer { try? FileManager.default.removeItem(at: zip) }
         try await extract(zip, to: root, progress: progress)
     }
 
     // MARK: - 下载
 
-    private static func download(progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
-        let url = remoteURL
+    private static func download(_ url: URL, progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 120
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        request.timeoutInterval = 300
+        // 交给系统下（快，而且不占主线程）；进度只分两段：下载中、解压中。
+        let (temp, response) = try await URLSession.shared.download(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw Failure.http(status) }
-        let total = max(response.expectedContentLength, 1)
 
         let target = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-engine.zip")
         try? FileManager.default.removeItem(at: target)
-        FileManager.default.createFile(atPath: target.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: target)
-        defer { try? handle.close() }
-
-        var buffer = Data()
-        buffer.reserveCapacity(1 << 20)
-        var received: Int64 = 0
-        for try await byte in bytes {
-            buffer.append(byte)
-            received += 1
-            if buffer.count >= (1 << 20) {
-                try handle.write(contentsOf: buffer)
-                buffer.removeAll(keepingCapacity: true)
-                let fraction = Double(received) / Double(total)
-                await progress(min(0.9, fraction * 0.9))
-            }
-        }
-        if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
+        try FileManager.default.moveItem(at: temp, to: target)
         await progress(0.9)
         return target
     }

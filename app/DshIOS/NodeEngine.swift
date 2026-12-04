@@ -122,9 +122,10 @@ final class NodeEngine: ObservableObject {
         guard engineDownload == nil else { return }
         engineInstallError = nil
         engineDownload = 0
+        let url = EngineBundle.remoteURL
         Task { @MainActor in
             do {
-                try await EngineBundle.install { self.engineDownload = $0 }
+                try await EngineBundle.install(url: url) { self.engineDownload = $0 }
                 engineDownload = nil
                 beginEngine()
             } catch {
