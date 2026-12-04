@@ -46,6 +46,19 @@ jobs:
             DEVELOPMENT_TEAM="" \
             | tee build.log | tail -40
 
+      - name: ad-hoc 签名
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=build/DshIOS.xcarchive/Products/Applications/DshIOS.app
+          # 未签名的二进制没有 LC_CODE_SIGNATURE，第三方重签工具（全能签等）从零插入会算错
+          # CodeDirectory。先 ad-hoc 签一遍，让 Mach-O 自带合法的签名区和 CodeResources。
+          codesign --force --deep --sign - "$APP"
+          echo "--- 自检 ---"
+          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tail -5 || true
+          codesign -dvvv "$APP" 2>&1 | grep -E "Identifier|Signature|CDHash" | head -5 || true
+          otool -l "$APP/DshIOS" | grep -c LC_CODE_SIGNATURE || true
+
       - name: 打成 ipa
         shell: bash
         run: |
