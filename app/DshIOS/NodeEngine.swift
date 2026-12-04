@@ -34,6 +34,10 @@ final class NodeEngine: ObservableObject {
     private var started = false
     /// 远程模式的连接代数：换了地址就加一，界面据此重建 `AppModel`。
     private var remoteGeneration = 0
+    /// 正在下载本机引擎时的进度（0…1）；nil 表示没在下。
+    @Published private(set) var engineDownload: Double?
+    /// 下载或解压失败的原因，显示在启动页上。
+    @Published private(set) var engineInstallError: String?
 
     /// 远程模式：地址刚保存好时调用，不必重启进程就把界面推到「已连上」。
     func startRemote() {
@@ -105,6 +109,33 @@ final class NodeEngine: ObservableObject {
             phase = .unsupported
             return
         }
+        // 薄包：引擎不随 App 打包，第一次进本机模式时下载到沙盒里再起。
+        guard EngineBundle.installed else {
+            downloadEngine()
+            return
+        }
+        beginEngine()
+    }
+
+    /// 下载引擎并解压，成功后接着起引擎。失败时把原因留给启动页。
+    func downloadEngine() {
+        guard engineDownload == nil else { return }
+        engineInstallError = nil
+        engineDownload = 0
+        Task { @MainActor in
+            do {
+                try await EngineBundle.install { self.engineDownload = $0 }
+                engineDownload = nil
+                beginEngine()
+            } catch {
+                engineDownload = nil
+                engineInstallError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
+    }
+
+    /// 引擎准备好之后真正开跑：登记原生桥、装路径视图、起 Node。
+    private func beginEngine() {
         startedAt = Date()
         // 本机能力的预热（目前是电量监测）。放在引擎起来之前：UIKit 刚打开电量监测时
         // 还报不出电量，而智能体问电量通常只问一次。

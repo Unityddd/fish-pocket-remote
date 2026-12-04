@@ -95,6 +95,7 @@ struct RootView: View {
     @State private var petFile: URL?
     /// 远程模式：配好地址后本机引擎不启动，界面直接连那台服务器。
     @ObservedObject private var remote = RemoteDSH.shared
+    @State private var needsRemoteRestart = false
     private let connection = EngineConnection.shared
     private let inbox = LinkInbox.shared
 
@@ -137,8 +138,22 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
-        // 远程模式还没填服务器：先显示连接页。本机模式直接进引擎。
-        if remote.mode == .remote, remote.server == nil {
+        if engine.engineDownload != nil || engine.engineInstallError != nil {
+            // 本机引擎不随包发：第一次进来先下载。
+            EngineInstallView(
+                progress: engine.engineDownload ?? 0,
+                failure: engine.engineInstallError,
+                retry: { engine.downloadEngine() },
+                switchToRemote: {
+                    remote.setMode(.remote)
+                    needsRemoteRestart = true
+                }
+            )
+            .alert("重新打开 App 后生效", isPresented: $needsRemoteRestart) {
+                Button("知道了", role: .cancel) {}
+            }
+            // 远程模式还没填服务器：先显示连接页。本机模式直接进引擎。
+        } else if remote.mode == .remote, remote.server == nil {
             RemoteConnectView()
         } else {
             engineContent

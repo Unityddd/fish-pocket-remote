@@ -16,6 +16,11 @@ enum EnginePaths {
     static let script = "/opt/dsh/nodejs-project/main.mjs"
     private static let bundle = "/opt/dsh"
 
+    /// `/opt/dsh` 落在哪：装了下载的引擎就用它，否则用 App 里自带的。
+    static var engineRoot: URL {
+        EngineBundle.installed ? EngineBundle.root : URL(fileURLWithPath: Bundle.main.bundlePath)
+    }
+
     /// Everything the app keeps, in one real directory.
     static let data = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("dsh-ios", isDirectory: true)
@@ -28,13 +33,13 @@ enum EnginePaths {
     /// would write real paths into everything it keeps.
     static func install() -> Bool {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return dsh_root_install(root.path, Bundle.main.bundlePath, NSHomeDirectory()) == 0
+        return dsh_root_install(root.path, engineRoot.path, NSHomeDirectory()) == 0
     }
 
     /// Where an engine path is on disk.
     static func real(_ path: String) -> URL {
         if path == bundle || path.hasPrefix(bundle + "/") {
-            return URL(fileURLWithPath: Bundle.main.bundlePath + path.dropFirst(bundle.count))
+            return URL(fileURLWithPath: engineRoot.path + path.dropFirst(bundle.count))
         }
         // Appended as a relative path: iOS 17 keeps the `//` an absolute one leaves after `root`,
         // and such a path never matches the ones a directory walk gives (设置 → 存储空间).
