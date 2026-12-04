@@ -20,9 +20,15 @@ enum EngineBundle {
     /// 解压后的目录；它会被挂成 `/opt/dsh`。
     static var root: URL { EnginePaths.data.appendingPathComponent("engine", isDirectory: true) }
 
-    /// `main.mjs` 在，就当装好了。
+    /// 引擎包的版本：换了包就加一，App 会重新下载覆盖。
+    static let version = "2"
+    private static var marker: URL { root.appendingPathComponent(".engine-version") }
+
+    /// 版本对得上、入口文件也在，才算装好。
     static var installed: Bool {
-        FileManager.default.fileExists(atPath: root.appendingPathComponent("nodejs-project/main.mjs").path)
+        guard let text = try? String(contentsOf: marker, encoding: .utf8),
+              text.trimmingCharacters(in: .whitespacesAndNewlines) == version else { return false }
+        return FileManager.default.fileExists(atPath: root.appendingPathComponent("nodejs-project/main.mjs").path)
     }
 
     static func remove() {
@@ -102,6 +108,13 @@ enum EngineBundle {
                 await progress(0.9 + fraction * 0.1)
             }
         }
+
+        // 解压完先自检：缺入口文件说明包是坏的，别让引擎去撞崩溃。
+        guard FileManager.default.fileExists(atPath: work.appendingPathComponent("nodejs-project/main.mjs").path) else {
+            try? FileManager.default.removeItem(at: work)
+            throw Failure.zip("包里没有 nodejs-project/main.mjs")
+        }
+        try version.write(to: work.appendingPathComponent(".engine-version"), atomically: true, encoding: .utf8)
 
         // 换上去：先删旧的，再改名。
         try? FileManager.default.removeItem(at: destination)
