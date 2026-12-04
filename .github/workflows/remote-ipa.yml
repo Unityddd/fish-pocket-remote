@@ -6,6 +6,9 @@ on:
   # 只手动触发：macOS runner 排队紧张，每次 push 都排队会互相挤掉
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     # 引擎要编译 libgit2、拉 nodejs-mobile / Python / FFmpeg，冷构建在 30 分钟上下。
@@ -92,6 +95,21 @@ jobs:
           path: build/FishPocketRemote.ipa
           if-no-files-found: error
           retention-days: 30
+
+      - name: 传到 Release
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" build/FishPocketRemote.ipa \
+            --title "自动构建 #${GITHUB_RUN_NUMBER}" \
+            --notes "commit ${GITHUB_SHA:0:7}" \
+            --latest 2>/dev/null || \
+          gh release upload "$TAG" build/FishPocketRemote.ipa --clobber
+          echo "已发布：$TAG"
 
       - name: 失败时留下日志
         if: failure()
