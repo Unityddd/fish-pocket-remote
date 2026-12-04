@@ -14,18 +14,19 @@ struct EngineError: LocalizedError, Sendable {
 /// `POST /api/<method>` with a `client-request` envelope.
 ///
 /// A server behind an entry gate (`gatePassword`) answers the launch URL with a
-/// login page until the gate's password is exchanged for its cookie first; the
-/// two cookies are then sent together.
+/// login page until the gate's password is exchanged for its cookie first.
+///
+/// Cookies are kept by the system's cookie storage rather than sent by hand: a
+/// hand-built `Cookie` header is not reliably put on the wire, and the gate cookie
+/// has to survive from the login POST to the token exchange right after it.
 final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate {
     let origin: URL
     private(set) var session: URLSession!
     let launchURL: URL
-    /// The session cookie, sent explicitly (it is named after host:port and set on a 303).
+    /// The session cookie as it last read, for diagnostics.
     private(set) var cookieHeader: String?
     /// The entry gate's password, when the server asks for one before the launch URL.
     private let gatePassword: String?
-    /// The entry gate's cookie, sent alongside the session cookie.
-    private(set) var gateCookie: String?
 
     init(launchURL: URL, gatePassword: String? = nil) {
         self.launchURL = launchURL
@@ -35,18 +36,14 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
         components.query = nil
         origin = components.url!
         super.init()
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpShouldSetCookies = false
-        configuration.httpCookieAcceptPolicy = .never
+        let configuration = URLSessionConfiguration.default
+        // The gate's cookie and the engine's own are both first-party here; let the
+        // system store and replay them.
+        configuration.httpShouldSetCookies = true
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.httpCookieStorage = .shared
         configuration.timeoutIntervalForRequest = 600
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }
-
-    /// Everything the server needs to know this browser: the gate's cookie and
-    /// the engine's session cookie. Either may be absent.
-    private var cookiePair: String? {
-        let parts = [gateCookie, cookieHeader].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
 
     /// Exchange the launch token for the session cookie: `GET /?token=` answers
@@ -55,15 +52,36 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
         if let gatePassword, !gatePassword.isEmpty {
             try await loginGate(gatePassword)
         }
-        var request = URLRequest(url: launchURL)
-        if let cookiePair { request.setValue(cookiePair, forHTTPHeaderField: "Cookie") }
-        let (_, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              let setCookie = http.value(forHTTPHeaderField: "Set-Cookie"),
-              let pair = setCookie.split(separator: ";").first else {
-            throw EngineError(code: "AUTH", message: String(localized: "引擎拒绝了登录令牌"), detail: .null)
+        let (body, response) = try await session.data(for: URLRequest(url: launchURL))
+        guard let http = response as? HTTPURLResponse else {
+            throw EngineError(code: "AUTH", message: String(localized: "服务器没有响应"), detail: .null)
         }
-        cookieHeader = String(pair).trimmingCharacters(in: .whitespaces)
+        // The cookie is in the response, and the system has already stored it.
+        if let setCookie = http.value(forHTTPHeaderField: "Set-Cookie"),
+           let pair = setCookie.split(separator: ";").first {
+            cookieHeader = String(pair).trimmingCharacters(in: .whitespaces)
+        } else if let stored = storedSessionCookie() {
+            cookieHeader = "\(stored.name)=\(stored.value)"
+        } else {
+            throw EngineError(code: "AUTH", message: explainTokenRefusal(http, body: body), detail: .null)
+        }
+    }
+
+    /// 门禁挡住了：服务器回的是那张登录页，说明门禁 cookie 没送到。
+    private func explainTokenRefusal(_ http: HTTPURLResponse, body: Data) -> String {
+        let text = String(data: body.prefix(2048), encoding: .utf8) ?? ""
+        if http.statusCode == 200, text.contains("输入访问密码") {
+            return String(localized: "门禁没有通过：服务器返回了登录页（HTTP 200）。请确认访问密码填对了。")
+        }
+        if http.statusCode == 401 {
+            return String(localized: "登录令牌被拒绝（HTTP 401）。服务器重启过的话，token 会变，需要重新获取。")
+        }
+        return String(localized: "登录失败（HTTP \(http.statusCode)）")
+    }
+
+    /// The engine's own cookie, as the system stored it: named after host:port, prefixed `dsh-auth`.
+    private func storedSessionCookie() -> HTTPCookie? {
+        HTTPCookieStorage.shared.cookies(for: origin)?.first { $0.name.hasPrefix("dsh-auth") }
     }
 
     /// Exchange the entry gate's password for its cookie (`POST /_login`).
@@ -77,33 +95,38 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
             URLQueryItem(name: "next", value: "/"),
         ]
         request.httpBody = fields.percentEncodedQuery?.data(using: .utf8)
-        let (data, response) = try await session.data(for: request)
+        let (_, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw EngineError(code: "GATE", message: String(localized: "门禁没有响应"), detail: .null)
         }
         if http.statusCode == 401 || http.statusCode == 429 {
             let message = http.statusCode == 429
-                ? String(localized: "密码试错太多次，请稍后再试")
-                : String(localized: "密码不对")
+                ? String(localized: "密码试错太多次，请 5 分钟后再试")
+                : String(localized: "访问密码不对")
             throw EngineError(code: "GATE", message: message, detail: .null)
         }
-        guard let setCookie = http.value(forHTTPHeaderField: "Set-Cookie"),
-              let pair = setCookie.split(separator: ";").first else {
-            throw EngineError(code: "GATE", message: String(localized: "门禁没有发出登录凭据"), detail: .null)
+        // 系统会自己存；再手工补一次，防止它在重定向响应上不落盘。
+        storeCookie(http, for: origin)
+        guard HTTPCookieStorage.shared.cookies(for: origin)?.contains(where: { $0.name == "dshgate" }) == true else {
+            throw EngineError(code: "GATE", message: String(localized: "门禁没有发出登录凭据（HTTP \(http.statusCode)）"), detail: .null)
         }
-        gateCookie = String(pair).trimmingCharacters(in: .whitespaces)
-        _ = data
+    }
+
+    private func storeCookie(_ http: HTTPURLResponse, for url: URL) {
+        // 整条头一起交给系统解析：Expires 里的逗号不能当分隔符切开。
+        guard let header = http.value(forHTTPHeaderField: "Set-Cookie") else { return }
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: url) {
+            HTTPCookieStorage.shared.setCookie(cookie)
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
 
-    /// A request to the engine carrying the session cookie.
+    /// A request to the engine; the session's cookie storage adds its cookie.
     func request(_ url: URL) -> URLRequest {
-        var request = URLRequest(url: url)
-        if let cookiePair { request.setValue(cookiePair, forHTTPHeaderField: "Cookie") }
-        return request
+        URLRequest(url: url)
     }
 
     /// One RPC call; returns `result.value`, throws `result.error`.
