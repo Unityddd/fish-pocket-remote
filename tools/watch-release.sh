@@ -19,8 +19,8 @@ set -- $st
 if [ "${2:-}" != "success" ]; then echo "构建失败：$1 $2"; exit 1; fi
 
 echo "==> 找自动发布的 Release"
-TAG=$(curl -sS "${AUTH[@]}" "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=5" \
-  | python3 -c 'import json,sys; r=json.load(sys.stdin)[0]; print(r["tag_name"])')
+TAG=$(curl -sS "${AUTH[@]}" "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=10" \
+  | python3 -c 'import json,sys; rs=[r for r in json.load(sys.stdin) if r["tag_name"].startswith("build-")]; rs.sort(key=lambda r: r["created_at"]); print(rs[-1]["tag_name"] if rs else "")')
 echo "tag: $TAG"
 URL=$(curl -sS "${AUTH[@]}" "https://api.github.com/repos/$OWNER/$REPO/releases/tags/$TAG" \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); a=d.get("assets") or []; print(a[0]["browser_download_url"] if a else "")')
