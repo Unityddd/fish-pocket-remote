@@ -46,6 +46,20 @@ jobs:
             DEVELOPMENT_TEAM="" \
             | tee build.log | tail -40
 
+      - name: 瘦身（远程模式用不到的东西）
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=build/DshIOS.xcarchive/Products/Applications/DshIOS.app
+          echo "--- 瘦身前 ---"; du -sh "$APP"; find "$APP" -type f | wc -l
+          # 本机引擎的 JS 依赖：远程模式下 NodeEngine 不启动，main.mjs 永远不会被执行。
+          rm -rf "$APP/nodejs-project"
+          # 嵌套的 Watch App 和分享扩展：各自要独立签名，第三方重签工具最容易栽在这。
+          rm -rf "$APP/Watch" "$APP/PlugIns"
+          # 手表伴侣声明也一并去掉，免得系统去找一个不存在的 Watch App。
+          /usr/libexec/PlistBuddy -c 'Delete :WKCompanionAppBundleIdentifier' "$APP/Info.plist" 2>/dev/null || true
+          echo "--- 瘦身后 ---"; du -sh "$APP"; find "$APP" -type f | wc -l
+
       - name: ad-hoc 签名
         shell: bash
         run: |
