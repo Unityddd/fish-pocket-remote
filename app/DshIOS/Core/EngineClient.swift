@@ -52,6 +52,11 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
         if let gatePassword, !gatePassword.isEmpty {
             try await loginGate(gatePassword)
         }
+        // 先看手里那张会话 cookie 还认不认：token 每次 `dsh web` 重启都会变，cookie 有 30 天。
+        // 已经有能用的 cookie 就不必再拿 token 换，服务器重启过也不会把 App 关在门外。
+        if storedSessionCookie() != nil, await sessionWorks() {
+            return
+        }
         let (body, response) = try await session.data(for: URLRequest(url: launchURL))
         guard let http = response as? HTTPURLResponse else {
             throw EngineError(code: "AUTH", message: String(localized: "服务器没有响应"), detail: .null)
@@ -65,6 +70,13 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
         } else {
             throw EngineError(code: "AUTH", message: explainTokenRefusal(http, body: body), detail: .null)
         }
+    }
+
+    /// 手里那张 cookie 还能不能进控制台：能拿到带 `id="root"` 的首页就算通。
+    private func sessionWorks() async -> Bool {
+        guard let (data, response) = try? await session.data(for: URLRequest(url: origin.appendingPathComponent("/"))),
+              let http = response as? HTTPURLResponse, http.statusCode == 200 else { return false }
+        return String(data: data.prefix(8192), encoding: .utf8)?.contains("id=\"root\"") == true
     }
 
     /// 门禁挡住了：服务器回的是那张登录页，说明门禁 cookie 没送到。
