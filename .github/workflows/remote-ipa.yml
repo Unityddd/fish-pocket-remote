@@ -71,7 +71,26 @@ jobs:
           APP=build/DshIOS.xcarchive/Products/Applications/DshIOS.app
           # 未签名的二进制没有 LC_CODE_SIGNATURE，第三方重签工具（全能签等）从零插入会算错
           # CodeDirectory。先 ad-hoc 签一遍，让 Mach-O 自带合法的签名区和 CodeResources。
+          # 扩展必须自己先签：--deep 不会给没有签名区的 .appex 补 LC_CODE_SIGNATURE。
+          while IFS= read -r -d '' x; do
+            echo "sign $x"
+            codesign --force --sign - --timestamp=none "$x"
+          done < <(find "$APP/PlugIns" -maxdepth 1 -name "*.appex" -print0 2>/dev/null)
           codesign --force --deep --sign - "$APP"
+
+          # 自检：每个扩展的可执行文件都必须真的有签名区，否则打出来的包装了也会被拒。
+          fail=0
+          for x in "$APP"/PlugIns/*.appex; do
+            [ -e "$x" ] || continue
+            exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$x/Info.plist")
+            if ! otool -l "$x/$exe" | grep -q LC_CODE_SIGNATURE; then
+              echo "::error::$x 的可执行文件没有 LC_CODE_SIGNATURE"; fail=1
+            fi
+            if [ ! -f "$x/_CodeSignature/CodeResources" ]; then
+              echo "::error::$x 没有 _CodeSignature/CodeResources"; fail=1
+            fi
+          done
+          [ "$fail" = "0" ] || exit 1
           echo "--- 自检 ---"
           codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tail -5 || true
           codesign -dvvv "$APP" 2>&1 | grep -E "Identifier|Signature|CDHash" | head -5 || true
