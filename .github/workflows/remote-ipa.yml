@@ -5,6 +5,11 @@ name: Build Remote IPA
 on:
   # 只手动触发：macOS runner 排队紧张，每次 push 都排队会互相挤掉
   workflow_dispatch:
+    inputs:
+      full:
+        description: "打完整包（含本机引擎，双模式需要）"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -50,6 +55,7 @@ jobs:
             | tee build.log | tail -40
 
       - name: 瘦身（远程模式用不到的东西）
+        if: ${{ !inputs.full }}
         shell: bash
         run: |
           set -euo pipefail
@@ -123,7 +129,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="build-${GITHUB_RUN_NUMBER}"
+          TAG="build-${GITHUB_RUN_NUMBER}${{ inputs.full && '-full' || '' }}"
           gh release create "$TAG" build/FishPocketRemote.ipa \
             --title "自动构建 #${GITHUB_RUN_NUMBER}" \
             --notes "commit ${GITHUB_SHA:0:7}" \

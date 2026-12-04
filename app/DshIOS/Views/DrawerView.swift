@@ -127,7 +127,7 @@ struct DrawerView: View {
                 todoRow
                 modelSettingsRow
                 // 远程模式下这些靠本机引擎和本机能力，连的是一台服务器，用不了就不摆出来。
-                if !RemoteDSH.shared.configured {
+                if RemoteDSH.shared.mode != .remote {
                     deskPetRow
                     miniAppsRow
                     phoneControlRow

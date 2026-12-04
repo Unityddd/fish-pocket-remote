@@ -771,7 +771,7 @@ struct WebFallbackView: View {
 
     var body: some View {
         NavigationStack {
-            EngineWebView(url: app.client.launchURL)
+            EngineWebView(url: app.client.launchURL ?? app.client.origin)
                 .modifier(FloatingBar())
                 .navigationTitle("网页版")
                 .navigationBarTitleDisplayMode(.inline)

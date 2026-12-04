@@ -22,20 +22,38 @@ struct EngineError: LocalizedError, Sendable {
 final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate {
     let origin: URL
     private(set) var session: URLSession!
-    let launchURL: URL
+    /// 带一次性令牌的启动地址；令牌只是“第一次进门”用的，之后靠 cookie。
+    let launchURL: URL?
     /// The session cookie as it last read, for diagnostics.
     private(set) var cookieHeader: String?
     /// The entry gate's password, when the server asks for one before the launch URL.
     private let gatePassword: String?
 
-    init(launchURL: URL, gatePassword: String? = nil) {
-        self.launchURL = launchURL
+    init(server: URL, token: String?, gatePassword: String? = nil) {
+        self.origin = server
         self.gatePassword = gatePassword
+        if let token, !token.isEmpty {
+            var components = URLComponents(url: server, resolvingAgainstBaseURL: false)!
+            components.path = "/"
+            components.queryItems = [URLQueryItem(name: "token", value: token)]
+            self.launchURL = components.url
+        } else {
+            self.launchURL = nil
+        }
+        super.init()
+        configureSession()
+    }
+
+    /// 老入口：整条启动地址自己带 origin。
+    convenience init(launchURL: URL, gatePassword: String? = nil) {
         var components = URLComponents(url: launchURL, resolvingAgainstBaseURL: false)!
+        let token = components.queryItems?.first { $0.name == "token" }?.value
         components.path = ""
         components.query = nil
-        origin = components.url!
-        super.init()
+        self.init(server: components.url!, token: token, gatePassword: gatePassword)
+    }
+
+    private func configureSession() {
         let configuration = URLSessionConfiguration.default
         // The gate's cookie and the engine's own are both first-party here; let the
         // system store and replay them.
@@ -56,6 +74,13 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
         // 已经有能用的 cookie 就不必再拿 token 换，服务器重启过也不会把 App 关在门外。
         if storedSessionCookie() != nil, await sessionWorks() {
             return
+        }
+        guard let launchURL else {
+            throw EngineError(
+                code: "AUTH",
+                message: String(localized: "这台设备还没有登录令牌。在设置里填一次服务器地址和 token，之后就不用再填了。"),
+                detail: .null
+            )
         }
         let (body, response) = try await session.data(for: URLRequest(url: launchURL))
         guard let http = response as? HTTPURLResponse else {

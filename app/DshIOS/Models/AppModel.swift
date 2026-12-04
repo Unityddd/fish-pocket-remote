@@ -235,7 +235,12 @@ final class AppModel {
     @ObservationIgnored private(set) var childSessions: [String: [String]] = [:]
 
     init(launchURL: URL) {
-        client = EngineClient(launchURL: launchURL)
+        // 远程模式要带上门禁密码和一次性令牌；本机引擎的地址自己就够。
+        if RemoteDSH.shared.mode == .remote, let remote = RemoteDSH.shared.makeClient() {
+            client = remote
+        } else {
+            client = EngineClient(launchURL: launchURL)
+        }
         mux = StreamMux(client: client)
         account = AccountModel(client: client, mux: mux)
         fishPocket = FishPocketAccount(engine: client)

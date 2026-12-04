@@ -1,20 +1,23 @@
 import SwiftUI
 
-/// 第一次启动时显示：填一台已经在跑的 DSH，本机引擎不会启动。
+/// 连接页：填一台已经在跑的 DSH。
 ///
-/// 地址是那台机器上 `dsh web` 打印出来的启动地址（带 `?token=`）；如果服务器
-/// 前面有密码门禁，密码就是那个门的密码，没有就留空。
+/// 服务器地址是 `https://主机:端口`；如果服务器前面有密码门禁，密码填在第二栏；
+/// 登录令牌只在第一次需要（可以在那台机器上跑 `dsh web` 时看到，或者从它的
+/// 启动地址里复制 `?token=` 后面那一段）。连上一次之后靠 cookie，之后不用再填。
 struct RemoteConnectView: View {
-    @State private var address = ""
+    @State private var server = ""
     @State private var password = ""
+    @State private var token = ""
     @State private var busy = false
     @State private var error: String?
+    @State private var showAdvanced = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://example.com:3080/?token=…", text: $address)
+                    TextField("https://example.com:3080", text: $server)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -22,7 +25,7 @@ struct RemoteConnectView: View {
                 } header: {
                     Text("服务器地址")
                 } footer: {
-                    Text("在那台机器上运行 `dsh web` 时会打印一行带 token 的地址，整行贴进来。token 每次重启都会变，但连上一次之后靠 cookie 保持登录。")
+                    Text("那台机器上跑 `dsh web` 时打印的地址，去掉 `?token=` 那一段，只留 `https://主机:端口`。")
                 }
 
                 Section {
@@ -31,7 +34,21 @@ struct RemoteConnectView: View {
                 } header: {
                     Text("访问密码")
                 } footer: {
-                    Text("服务器前面有密码门禁时填这里，只在这台设备上保存。")
+                    Text("服务器前面有密码门禁时填这里，只存在这台设备的钥匙串里。")
+                }
+
+                Section {
+                    Toggle("填写登录令牌", isOn: $showAdvanced.animation())
+                    if showAdvanced {
+                        TextField("登录令牌", text: $token)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .disabled(busy)
+                    }
+                } header: {
+                    Text("登录令牌（可选）")
+                } footer: {
+                    Text("只有这台设备第一次连的时候需要。已经连过就不用了——会话凭据会一直留着，服务器重启也不受影响。")
                 }
 
                 Section {
@@ -48,14 +65,12 @@ struct RemoteConnectView: View {
                             Spacer()
                         }
                     }
-                    .disabled(busy || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(busy || server.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
 
                 if let error {
                     Section {
-                        Text(error)
-                            .foregroundStyle(.red)
-                            .font(.footnote)
+                        Text(error).foregroundStyle(.red).font(.footnote)
                     }
                 }
             }
@@ -67,35 +82,24 @@ struct RemoteConnectView: View {
     @MainActor
     private func connect() async {
         error = nil
-        guard let url = launchURL(from: address) else {
-            error = String(localized: "地址不对，要整条贴进来，形如 https://主机:端口/?token=…")
+        guard let url = RemoteDSH.parseServer(server) else {
+            error = String(localized: "地址不对，形如 https://主机:端口")
             return
         }
+        // 地址里自带 token 也认，省得用户再填一遍。
+        let pastedToken = RemoteDSH.tokenValue(token, from: server) ?? ""
         busy = true
         defer { busy = false }
-        let client = EngineClient(launchURL: url, gatePassword: password.trimmingCharacters(in: .whitespaces))
+        let client = EngineClient(server: url, token: pastedToken, gatePassword: password.trimmingCharacters(in: .whitespaces))
         do {
             try await client.authenticate()
-            // 认证通过就说明门禁和 token 都被接受了；再读一条只读接口确认这台引擎真的在跑。
             _ = try? await client.call("workspace/initializeDefault")
         } catch {
             self.error = error.localizedDescription
             return
         }
-        RemoteDSH.shared.save(launchURL: url, password: password.trimmingCharacters(in: .whitespaces))
+        RemoteDSH.shared.save(server: server, password: password.trimmingCharacters(in: .whitespaces), token: pastedToken)
+        RemoteDSH.shared.setMode(.remote)
         NodeEngine.shared.startRemote()
-    }
-
-    /// 粘进来的地址：补上协议，必须带 token。
-    private func launchURL(from raw: String) -> URL? {
-        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return nil }
-        if !text.contains("://") { text = "https://" + text }
-        guard let url = URL(string: text),
-              let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
-              url.host != nil,
-              URLComponents(url: url, resolvingAgainstBaseURL: false)?.query?.contains("token=") == true
-        else { return nil }
-        return url
     }
 }

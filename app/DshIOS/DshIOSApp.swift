@@ -137,10 +137,11 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
-        if remote.configured {
-            engineContent
-        } else {
+        // 远程模式还没填服务器：先显示连接页。本机模式直接进引擎。
+        if remote.mode == .remote, remote.server == nil {
             RemoteConnectView()
+        } else {
+            engineContent
         }
     }
 

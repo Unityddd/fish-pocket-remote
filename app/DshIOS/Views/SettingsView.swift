@@ -72,6 +72,8 @@ private struct SettingsList: View {
                 Section { EngineCard() }
             }
 
+            RunModeSection()
+
             // Pushed from the 探索 tab, these two are on that page.
             if !pushed {
                 Section {

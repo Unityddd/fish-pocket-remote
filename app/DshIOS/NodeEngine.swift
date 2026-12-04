@@ -37,11 +37,11 @@ final class NodeEngine: ObservableObject {
 
     /// 远程模式：地址刚保存好时调用，不必重启进程就把界面推到「已连上」。
     func startRemote() {
-        guard let remote = RemoteDSH.shared.launchURL else { return }
+        guard let server = RemoteDSH.shared.server else { return }
         started = true
         startedAt = Date()
         remoteGeneration += 1
-        phase = .running(remote, generation: remoteGeneration)
+        phase = .running(server, generation: remoteGeneration)
     }
 
     /// A cold start is a few seconds, and far less once the engine is warm. What this
@@ -90,16 +90,17 @@ final class NodeEngine: ObservableObject {
 
     func start() {
         guard !started else { return }
-        // 纯远程模式：没有配好地址就先停在连接页，本机引擎一次都不启动。
-        guard RemoteDSH.shared.launchURL != nil else { return }
-        started = true
-        // 远程模式：引擎不在这台设备上跑，直接进「已连上」，后面的流程和本机引擎完全一样。
-        if let remote = RemoteDSH.shared.launchURL {
+        // 运行方式在设置里选：远程就连服务器，本机就起手机里的引擎。
+        if RemoteDSH.shared.mode == .remote {
+            // 还没填服务器：停在连接页，本机引擎一次都不启动。
+            guard let server = RemoteDSH.shared.server else { return }
+            started = true
             startedAt = Date()
             remoteGeneration += 1
-            phase = .running(remote, generation: remoteGeneration)
+            phase = .running(server, generation: remoteGeneration)
             return
         }
+        started = true
         guard Self.cpuRunsEngine else {
             phase = .unsupported
             return
